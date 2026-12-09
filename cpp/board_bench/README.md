@@ -11,9 +11,9 @@
 | `tests/unit_tests.cpp`、`tests/fixtures.h` | Claude | 9 个单元测试；答案由 `tests/make_fixtures.py` 用 Python 算出 |
 | **`src/preprocess.cpp`** | **Ethan** | `resize_linear`（和 OpenCV 逐字节一致的双线性缩放）、`make_input`（窗口 / letterbox） |
 | **`src/postprocess.cpp`** | **Ethan** | `dfl`、`iou`、`class_aware_nms`、`decode_split`（INT8 反量化在里面） |
-| **`src/rknn_model.cpp`** | **Ethan** | `RknnModel`：构造时 `rknn_init`，析构时 `rknn_destroy`（RAII），`run` 一次推理 |
+| `src/rknn_model.cpp` | Claude（2026-12-09，Ethan 把上板这一步交给 Claude） | `RknnModel`：构造时 `rknn_init`，析构时 `rknn_destroy`（RAII），`run` 一次推理 |
 
-三个文件现在是空壳，每个函数只抛 `TODO(Ethan)`，所以能编译、测试会失败。合起来约 200 行。
+`preprocess.cpp` 和 `postprocess.cpp` 是 Ethan 写的（6 个函数，Mac 上 `9 tests, 0 failed`）；`rknn_model.cpp` 最后由 Claude 写。
 
 参考（读懂思路后自己写，不拷代码）：airockchip/rknn_model_zoo 的 `examples/yolo11/cpp/postprocess.cc`，`nms`（第 109 行）、`compute_dfl`（208）、`process_i8`（300）；`examples/yolo11/cpp/rknpu2/yolo11.cc` 里 `rknn_init` / `rknn_query` / `rknn_outputs_get` 的用法。
 

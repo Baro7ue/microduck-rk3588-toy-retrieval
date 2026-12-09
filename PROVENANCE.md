@@ -29,6 +29,14 @@ Licences of all third-party files: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.
 | `results/stage4/` | computed by `scripts/stage4/tables.py` from Ethan's Stage 4 runs on the Mac and the board (2026-10-28 to 10-31) |
 | `docs/media/stage5_room_demo_rk3588_int8.mp4`, `.gif` | Stage 5 room demo, one board run (YOLO INT8 on the NPU, layout seed 5000) of 2026-11-14 on branch `microduck-stage5-v5` (`b3ad606`). GPT rendered both videos afterwards from that run's logs (offline replays, not screen recordings): one at real speed and one at 4x speed. Claude re-encoded the real-speed one with ffmpeg (H.264, CRF 28) and made the GIF from the 4x one (8 fps, 560 px). They replace the v4.1 video of 2026-11-12 (`799c2aa`), which is in the history at `cd01669` |
 
+## Code: board C++ benchmark (`cpp/board_bench/`, plan 2H)
+
+| Path | Author |
+|---|---|
+| `cpp/board_bench/include/`, `src/uyvy.cpp`, `src/frame_pack.cpp`, `src/main.cpp`, `tests/`, `CMakeLists.txt`, `scripts/board/stage2/run_cpp_bench.zsh` | Claude (scaffolding, contracts and tests) |
+| `cpp/board_bench/src/preprocess.cpp`, `src/postprocess.cpp` | Ethan, 2026-12-07 to 12-09, with Claude reviewing |
+| `cpp/board_bench/src/rknn_model.cpp` | Claude, 2026-12-09, at Ethan's request |
+
 ## Documents
 
 | Path | Author |

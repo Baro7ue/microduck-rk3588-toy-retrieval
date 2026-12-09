@@ -11,7 +11,8 @@ with its beak, carries it to a tray and drops it in. The robot's software runs o
 the 50 Hz control loop with its policy networks, the YOLO detector on the NPU and the state machine
 that decides what to do. The body, head camera and distance sensor are simulated in MuJoCo on a Mac
 and connect to the board over Ethernet. There is no physical robot in this project; the board runs
-the same programs it would run on one.
+the same programs it would run on one. The detector's pre- and post-processing also has a C++17
+version for the board, checked against the Python one (see [below](#c-detector-on-the-board)).
 
 ## Demo
 
@@ -40,6 +41,37 @@ simulated the body, camera and distance sensor.
   one tray look was 4.5 cm off and another fell back to odometry.
 - The video is rendered afterwards from the run's logs (an offline replay), not a screen recording.
 - Code: branch [`microduck-stage5-v5`](https://github.com/Baro7ue/microduck-rk3588-toy-retrieval/tree/microduck-stage5-v5).
+
+## C++ detector on the board
+
+The detector's pre- and post-processing is also written in C++17 as a standalone program for the
+board ([`cpp/board_bench/`](cpp/board_bench/)). It takes the camera's raw frame and goes all the way
+to the final boxes, calling the NPU through Rockchip's `rknn_api` C interface:
+
+1. Decode the camera's UYVY frame and turn it upright (360 x 640 RGB).
+2. Cut the search window or letterbox the whole frame, and resize to 320 x 320 with a fixed-point
+   bilinear filter that gives the same bytes as OpenCV's `INTER_LINEAR`.
+3. Run YOLO11n INT8 on the NPU and take the 9 raw int8 output tensors.
+4. Dequantize, skip empty cells using the score-sum map, decode the box sides with DFL, and run
+   class-aware NMS with a stable sort.
+
+It was checked against the Python pipeline on the board: the same INT8 model and the same 100 camera
+frames (50 search window, 50 letterbox), both pinned to cores 4-6.
+
+| | C++ | Python |
+|---|---|---|
+| Boxes per frame | same in 100 of 100 frames | |
+| Worst box IoU / score difference | 0.99998 / 0 | |
+| 320 x 320 model input | byte-identical (20 of 20 frames checked) | |
+| Preprocessing, P50 | 4.5 ms (decode 2.6 + resize 1.8) | 10.4 ms |
+| NPU inference, P50 | 5.5 ms | 6.7 ms |
+| Postprocessing, P50 | 0.035 ms | 0.68 ms |
+
+- Nine unit tests pin each step to answers computed by the Python code; they pass on the Mac and on
+  the board.
+- It is an offline benchmark: the closed loop and the results below still use the Python detector.
+- Run of 2026-12-09, `runs/20261209T120813Z_s2h_cpp_bench` (local). Code: branch
+  [`microduck-stage2h-v1`](https://github.com/Baro7ue/microduck-rk3588-toy-retrieval/tree/microduck-stage2h-v1).
 
 ## Results
 
@@ -80,14 +112,16 @@ The camera sends 15 frames per second, one every 66 ms. Both NPU versions keep u
 does not and skips frames, which the state machine tolerates. With INT8, preprocessing (19.8 ms)
 takes longer than inference. Brain CPU is from 15 episodes per backend (seeds 1000-1004).
 
+The same detector rewritten in C++ on the board is measured separately: see
+[C++ detector on the board](#c-detector-on-the-board).
+
 Known limits:
 
 - Simulation only. A grasp holds the toy with a weld in MuJoCo when the beak closes on it; real
   contact is not modelled.
 - In the 60 board INT8 episodes robotd missed 116 of 112,357 control ticks, more than the 8 the test
   allowed. The misses line up with stalls of the Mac sim body, not with load on the board.
-- The C++ version of the board detector (`cpp/board_bench/`) is a skeleton: its preprocessing,
-  postprocessing and RKNN wrapper are not written yet.
+- The C++ detector (`cpp/board_bench/`) is measured offline only; it is not in the closed loop.
 
 ## How it works
 
@@ -133,6 +167,7 @@ Each stage ended with a table of measured facts, and the next stage read its num
 | 3 | the whole task end to end on the Mac and on the board; frozen at tag `stage3-freeze` | `configs/control/stage3_facts.json` |
 | 4 | the formal 60-episode runs and comparisons; tag `stage4-results` | `results/stage4/` |
 | 5 | a room demo with 12 toys and three deliveries in a row into a bowl (branch `microduck-stage5-v5`, not a formal result; see [Demo](#demo)) | |
+| 2H | the detector's pre- and post-processing in C++17 on the board, same boxes as Python (branch `microduck-stage2h-v1`, offline; see [C++ detector on the board](#c-detector-on-the-board)) | |
 
 ## Repository layout
 
@@ -145,7 +180,7 @@ Each stage ended with a table of measured facts, and the next stage read its num
 | `results/stage4/` | final tables (CSV, JSON) and figures |
 | `sim/` | toy meshes and MuJoCo scenes |
 | `tests/` | unit tests |
-| `cpp/board_bench/` | C++17 board detector benchmark (skeleton) |
+| `cpp/board_bench/` | C++17 board detector benchmark (same boxes as Python, offline) |
 | `docs/` | plans, step guides, analyses and research notes (Chinese originals in `docs/zh/`); `media/` holds the demo video |
 | `third_party/` | upstream `microduck` and `microduck_rl` as git submodules |
 | `runs/`, `data/`, `evidence/`, `offline/` | local only; git keeps a README or a `MANIFEST.tsv` with sizes and SHA-256 |
@@ -187,6 +222,14 @@ scripts/board/stage3/run_board_brain.zsh 3e --episodes 3000:bus
 
 The formal runs used `scripts/stage3/run_batch.zsh --target board --backend int8 --formal` and
 `scripts/stage4/run_tables.zsh`. Every run writes its own folder under `runs/`.
+
+The C++ detector: unit tests on the Mac (no board needed), then the board comparison against Python
+on a Stage 2 evaluation pack (it downloads Rockchip's `rknn_api.h` into `offline/` the first time):
+
+```zsh
+cmake -S cpp/board_bench -B cpp/board_bench/build -DMD_WITH_RKNN=OFF && cmake --build cpp/board_bench/build && cpp/board_bench/build/unit_tests
+scripts/board/stage2/run_cpp_bench.zsh runs/<UTC>_s2e_pack
+```
 
 ## Credits and licence
 
