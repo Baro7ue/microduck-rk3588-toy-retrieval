@@ -10,6 +10,7 @@
 机器人的软件全部运行在 RK3588 开发板上：50 Hz 控制环和它的策略网络、NPU 上的 YOLO 检测器、做决策的状态机。
 身体、头部相机和测距传感器在 Mac 上的 MuJoCo 里仿真，通过网线和开发板相连。
 本项目没有实体机器人；开发板上运行的程序与在实体机器人上运行的相同。
+检测器的预处理和后处理还有一个板上的 C++17 版本，和 Python 版对拍过（见[下文](#板端-c-检测器)）。
 
 ## 演示
 
@@ -36,6 +37,32 @@ brain 和 NPU 上的 YOLO11n INT8；Mac 仿真身体、相机和测距传感器�
   另一次退回用里程计。
 - 视频是事后根据运行日志渲染的离线回放，不是实时录屏。
 - 代码：分支 [`microduck-stage5-v5`](https://github.com/Baro7ue/microduck-rk3588-toy-retrieval/tree/microduck-stage5-v5)。
+
+## 板端 C++ 检测器
+
+检测器的预处理和后处理还用 C++17 写了一个板上的独立程序（[`cpp/board_bench/`](cpp/board_bench/)）。
+它从相机原始画面一直做到最终的框，通过 Rockchip 的 `rknn_api` C 接口调用 NPU：
+
+1. 解码相机的 UYVY 画面并转正（360 x 640 RGB）。
+2. 截取搜索窗口或对整帧做 letterbox，用定点双线性缩放到 320 x 320，结果和 OpenCV 的 `INTER_LINEAR` 逐字节相同。
+3. 在 NPU 上跑 YOLO11n INT8，取回 9 个原始 int8 输出张量。
+4. 反量化，用分数和图跳过空格子，用 DFL 解出框的四条边，再做按类别的 NMS（稳定排序）。
+
+在板上和 Python 流水线对拍：同一个 INT8 模型、同样的 100 帧相机画面（50 帧搜索窗口、50 帧 letterbox），都绑在核 4-6。
+
+| | C++ | Python |
+|---|---|---|
+| 每帧框数 | 100 帧中 100 帧相同 | |
+| 最差框 IoU / 置信度差 | 0.99998 / 0 | |
+| 320 x 320 模型输入 | 逐字节相同（检查 20 帧，20 帧相同） | |
+| 预处理 P50 | 4.5 ms（解码 2.6 + 缩放 1.8） | 10.4 ms |
+| NPU 推理 P50 | 5.5 ms | 6.7 ms |
+| 后处理 P50 | 0.035 ms | 0.68 ms |
+
+- 9 个单元测试把每一步钉在 Python 代码算出的答案上；Mac 和板上都通过。
+- 这是离线基准：闭环和下面的结果用的仍是 Python 检测器。
+- 2026-12-09 的运行，`runs/20261209T120813Z_s2h_cpp_bench`（本地）。代码：分支
+  [`microduck-stage2h-v1`](https://github.com/Baro7ue/microduck-rk3588-toy-retrieval/tree/microduck-stage2h-v1)。
 
 ## 结果
 
@@ -75,17 +102,7 @@ brain 和 NPU 上的 YOLO11n INT8；Mac 仿真身体、相机和测距传感器�
 相机每秒发 15 帧，即每 66 ms 一帧。两个 NPU 版本都跟得上；CPU 版本跟不上，会跳帧，状态机可以容忍。
 INT8 下，预处理（19.8 ms）比推理更耗时。brain 的 CPU 占用来自每个后端 15 局（seed 1000-1004）。
 
-板端 C++ 检测器，离线（`cpp/board_bench/`）：同一个 INT8 模型、同样的 100 帧相机画面（50 帧搜索窗口、
-50 帧 letterbox），分别走 C++ 和 Python 两条流水线，都绑在核 4-6。每帧的框都相同（最差 IoU 0.99998，
-置信度差 0），320x320 的模型输入逐字节相同（检查了 20 帧，20 帧都相同）。
-
-| 阶段，P50 | C++ | Python |
-|---|---|---|
-| 预处理（UYVY 解码 + 缩放） | 4.5 ms（2.6 + 1.8） | 10.4 ms |
-| NPU 推理 | 5.5 ms | 6.7 ms |
-| 后处理（解码 + NMS） | 0.035 ms | 0.68 ms |
-
-运行记录 `runs/20261209T120813Z_s2h_cpp_bench`（本地）。这是单独的基准程序，闭环里用的仍是 Python 检测器。
+同一个检测器在板上用 C++ 重写的版本另外测量，见[板端 C++ 检测器](#板端-c-检测器)。
 
 已知限制：
 
@@ -135,6 +152,7 @@ flowchart LR
 | 3 | 整个任务在 Mac 和板端端到端跑通；冻结于标签 `stage3-freeze` | `configs/control/stage3_facts.json` |
 | 4 | 正式的 60 局测试和对比；标签 `stage4-results` | `results/stage4/` |
 | 5 | 房间演示：12 个玩具，连续三次送进碗里（分支 `microduck-stage5-v5`，不是正式结果；见[演示](#演示)） | |
+| 2H | 检测器的预处理和后处理用 C++17 在板上实现，框和 Python 相同（分支 `microduck-stage2h-v1`，离线；见[板端 C++ 检测器](#板端-c-检测器)） | |
 
 ## 仓库结构
 
@@ -188,6 +206,13 @@ scripts/board/stage3/run_board_brain.zsh 3e --episodes 3000:bus
 
 正式测试用的是 `scripts/stage3/run_batch.zsh --target board --backend int8 --formal` 和
 `scripts/stage4/run_tables.zsh`。每次运行都会在 `runs/` 下写入自己的目录。
+
+C++ 检测器：先在 Mac 上跑单元测试（不需要板子），再用阶段 2 的评估包在板上和 Python 对拍（第一次运行会把 Rockchip 的 `rknn_api.h` 下载到 `offline/`）：
+
+```zsh
+cmake -S cpp/board_bench -B cpp/board_bench/build -DMD_WITH_RKNN=OFF && cmake --build cpp/board_bench/build && cpp/board_bench/build/unit_tests
+scripts/board/stage2/run_cpp_bench.zsh runs/<UTC>_s2e_pack
+```
 
 ## 致谢与许可
 
