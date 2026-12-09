@@ -75,12 +75,24 @@ brain 和 NPU 上的 YOLO11n INT8；Mac 仿真身体、相机和测距传感器�
 相机每秒发 15 帧，即每 66 ms 一帧。两个 NPU 版本都跟得上；CPU 版本跟不上，会跳帧，状态机可以容忍。
 INT8 下，预处理（19.8 ms）比推理更耗时。brain 的 CPU 占用来自每个后端 15 局（seed 1000-1004）。
 
+板端 C++ 检测器，离线（`cpp/board_bench/`）：同一个 INT8 模型、同样的 100 帧相机画面（50 帧搜索窗口、
+50 帧 letterbox），分别走 C++ 和 Python 两条流水线，都绑在核 4-6。每帧的框都相同（最差 IoU 0.99998，
+置信度差 0），320x320 的模型输入逐字节相同（检查了 20 帧，20 帧都相同）。
+
+| 阶段，P50 | C++ | Python |
+|---|---|---|
+| 预处理（UYVY 解码 + 缩放） | 4.5 ms（2.6 + 1.8） | 10.4 ms |
+| NPU 推理 | 5.5 ms | 6.7 ms |
+| 后处理（解码 + NMS） | 0.035 ms | 0.68 ms |
+
+运行记录 `runs/20261209T120813Z_s2h_cpp_bench`（本地）。这是单独的基准程序，闭环里用的仍是 Python 检测器。
+
 已知限制：
 
 - 只有仿真。嘴合在玩具上时，MuJoCo 用一个焊接约束把玩具固定住；没有对真实接触建模。
 - 板端 INT8 的 60 局里，robotd 在 112,357 个控制周期中漏了 116 个，超过测试允许的 8 个。
   漏的周期与 Mac 仿真机体的停顿对得上，与板子的负载无关。
-- 板端检测器的 C++ 版本（`cpp/board_bench/`）只是骨架：预处理、后处理和 RKNN 封装都还没有写。
+- 板端 C++ 检测器（`cpp/board_bench/`）只做了离线测量，没有接进闭环。
 
 ## 工作原理
 
@@ -135,7 +147,7 @@ flowchart LR
 | `results/stage4/` | 最终表格（CSV、JSON）和图 |
 | `sim/` | 玩具网格和 MuJoCo 场景 |
 | `tests/` | 单元测试 |
-| `cpp/board_bench/` | C++17 板端检测器基准（骨架） |
+| `cpp/board_bench/` | C++17 板端检测器基准（和 Python 结果一致，离线） |
 | `docs/` | 计划、分步指南、分析和调研笔记（英文；中文原文在 `docs/zh/`）；`media/` 里是演示视频 |
 | `third_party/` | 上游的 `microduck` 和 `microduck_rl`，以 git 子模块引入 |
 | `runs/`、`data/`、`evidence/`、`offline/` | 只在本地；git 里只保留 README 或带大小和 SHA-256 的 `MANIFEST.tsv` |

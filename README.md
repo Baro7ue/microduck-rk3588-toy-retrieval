@@ -80,14 +80,27 @@ The camera sends 15 frames per second, one every 66 ms. Both NPU versions keep u
 does not and skips frames, which the state machine tolerates. With INT8, preprocessing (19.8 ms)
 takes longer than inference. Brain CPU is from 15 episodes per backend (seeds 1000-1004).
 
+C++ detector on the board, offline (`cpp/board_bench/`): the same INT8 model and the same 100
+camera frames (50 search window, 50 letterbox) through the C++ pipeline and the Python one, both
+pinned to cores 4-6. Every frame gives the same boxes (worst IoU 0.99998, score difference 0), and
+the 320x320 model inputs are byte-identical (20 of 20 frames checked).
+
+| Stage, P50 | C++ | Python |
+|---|---|---|
+| Preprocessing (UYVY decode + resize) | 4.5 ms (2.6 + 1.8) | 10.4 ms |
+| NPU inference | 5.5 ms | 6.7 ms |
+| Postprocessing (decode + NMS) | 0.035 ms | 0.68 ms |
+
+Run `runs/20261209T120813Z_s2h_cpp_bench` (local). This is a standalone benchmark; the closed loop
+still runs the Python detector.
+
 Known limits:
 
 - Simulation only. A grasp holds the toy with a weld in MuJoCo when the beak closes on it; real
   contact is not modelled.
 - In the 60 board INT8 episodes robotd missed 116 of 112,357 control ticks, more than the 8 the test
   allowed. The misses line up with stalls of the Mac sim body, not with load on the board.
-- The C++ version of the board detector (`cpp/board_bench/`) is a skeleton: its preprocessing,
-  postprocessing and RKNN wrapper are not written yet.
+- The C++ detector (`cpp/board_bench/`) is measured offline only; it is not in the closed loop.
 
 ## How it works
 
@@ -145,7 +158,7 @@ Each stage ended with a table of measured facts, and the next stage read its num
 | `results/stage4/` | final tables (CSV, JSON) and figures |
 | `sim/` | toy meshes and MuJoCo scenes |
 | `tests/` | unit tests |
-| `cpp/board_bench/` | C++17 board detector benchmark (skeleton) |
+| `cpp/board_bench/` | C++17 board detector benchmark (same boxes as Python, offline) |
 | `docs/` | plans, step guides, analyses and research notes (Chinese originals in `docs/zh/`); `media/` holds the demo video |
 | `third_party/` | upstream `microduck` and `microduck_rl` as git submodules |
 | `runs/`, `data/`, `evidence/`, `offline/` | local only; git keeps a README or a `MANIFEST.tsv` with sizes and SHA-256 |
